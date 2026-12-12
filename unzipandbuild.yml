@@ -1,0 +1,48 @@
+name: Unzip and Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rejoin split parts into zips
+        run: |
+          for b in $(ls *.part[0-9]* 2>/dev/null | sed -E 's/\.part[0-9]+$//' | sort -u); do
+            echo "Rejoining $b.zip from: $(ls $b.part* | sort | tr '\n' ' ')"
+            cat $(ls $b.part* | sort) > "$b.zip"
+          done
+
+      - name: Unzip project archives
+        run: |
+          mkdir -p extracted apk-out
+          for z in *.zip; do
+            [ -f "$z" ] && unzip -q -o "$z" -d extracted
+          done
+          PROJ=$(dirname "$(find extracted -name 'settings.gradle*' | head -n 1)")
+          echo "Found Gradle project at: $PROJ"
+          echo "PROJ=$PROJ" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.9
+
+      - name: Build debug APK
+        run: cd "$PROJ" && gradle :app:assembleDebug --no-daemon
+
+      - name: Collect APK
+        run: cp "$PROJ"/app/build/outputs/apk/debug/*.apk apk-out/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apk
+          path: apk-out/*.apk
